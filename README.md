@@ -20,7 +20,7 @@ Caracteres usados: `23456789ABCDEFGHJKLMNPRTUVWXYdefhmnrt`. Se excluyeron los am
 
 ### Precisión
 
-Medida con 10 000 captchas nuevos que no están en `dataset/`: **99.89 %** de captchas completos acertados (11 fallos) con `model/model.onnx`.
+Medida con 20 000 captchas nuevos, no usados para entrenar ni para elegir el modelo: **99.98 %** de captchas completos acertados (4 fallos) con `model/model.onnx`. Solo vale para captchas de este generador y con estos caracteres.
 
 ### Entrena tu modelo
 
@@ -36,20 +36,30 @@ Ahora instala los paquetes requeridos.
 pip install -r requirements.txt
 ```
 
-Genera las imágenes extra. Este modelo se entrenó con `dataset/` más 50 000 imágenes adicionales, que no están en el repo por su tamaño (unos 700 MB). Necesitas Java y el `generator.jar` de [myfaces-captcha-generator](https://github.com/danielgatis/myfaces-captcha-generator/tree/master/dist). El `0.4` fuerza letras repetidas en el 40 % de los textos, que son el caso difícil.
+Genera las imágenes extra. Este modelo se entrenó con `dataset/` más 90 000 imágenes adicionales, que no están en el repo por su tamaño (más de 1 GB). Necesitas Java y el `generator.jar` de [myfaces-captcha-generator](https://github.com/danielgatis/myfaces-captcha-generator/tree/master/dist). Los dos números tras la carpeta son la proporción de textos con letras repetidas y de textos muy anchos o muy estrechos, que son los casos difíciles.
 
 ```bash
-java -Djava.awt.headless=true -cp generator.jar GenerateDataset.java 2000 dataset-val 0 102 dataset
+java -Djava.awt.headless=true -cp generator.jar GenerateDataset.java 2000 dataset-val 0 0 102 dataset
 ```
 
 ```bash
-java -Djava.awt.headless=true -cp generator.jar GenerateDataset.java 50000 dataset-extra 0.4 103 dataset dataset-val
+java -Djava.awt.headless=true -cp generator.jar GenerateDataset.java 50000 dataset-extra 0.4 0 103 dataset dataset-val
 ```
 
 Entrena tu modelo. Este proceso es intensivo y podría tomar horas en terminar.
 
 ```bash
 python train.py
+```
+
+Después, el ajuste fino: genera más textos muy anchos o estrechos, cambia en `configs.py` `learning_rate` a `3e-4` y `train_epochs` a `8`, y continúa desde el modelo anterior.
+
+```bash
+java -Djava.awt.headless=true -cp generator.jar GenerateDataset.java 40000 dataset-extra 0.2 0.6 202 dataset dataset-val dataset-extra
+```
+
+```bash
+INIT_MODEL=model/model.h5 python train.py
 ```
 
 Una vez terminado, podrás verificar el resultado de tu modelo.

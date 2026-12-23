@@ -82,6 +82,8 @@ train = tf.data.Dataset.from_generator(
 ).map(jitter).prefetch(4)
 
 core = build_core(H, W, L, len(configs.vocab))
+if os.environ.get("INIT_MODEL"):  # fine-tune from an existing model.h5
+    core.load_weights(os.environ["INIT_MODEL"])
 core.summary()
 core.compile(
     optimizer=tf.keras.optimizers.Adam(
