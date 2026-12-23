@@ -1,8 +1,8 @@
 batch_size: 128
 height: 81
-learning_rate: 0.0003
-max_text_length: 5
+learning_rate: 0.001
+max_text_length: 6
 model_path: model
-train_epochs: 8
-vocab: 23456789ABCDEFGHJKLMNPRTUVWXYdefhmnrt
+train_epochs: 12
+vocab: 123456789ABCDEFGHIJKLMNOPQRSTUVWXYZbcdefghijklmnopqrstuvwxyz
 width: 290

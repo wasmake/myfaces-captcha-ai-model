@@ -19,7 +19,8 @@ class ImageToWordModel:
         if image.shape[:2] != (height, width):
             image = cv2.resize(image, (width, height))
         probs = self.session.run(None, {self.input.name: image[None].astype(np.float32)})[0][0]
-        return "".join(self.char_list[i] for i in probs.argmax(-1))
+        # The class after the last character means "no character".
+        return "".join(self.char_list[i] for i in probs.argmax(-1) if i < len(self.char_list))
 
 
 if __name__ == "__main__":

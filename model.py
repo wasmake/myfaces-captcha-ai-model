@@ -8,7 +8,7 @@ def ink(images):
     return tf.reduce_max(images, axis=-1, keepdims=True)
 
 
-def build_core(height, width, text_length, vocab_size, dropout=0.3):
+def build_core(height, width, text_length, classes, dropout=0.3):
     """Predicts every character position on its own, so repeated letters cannot collapse as in CTC."""
     def conv(x, filters, strides=1):
         x = layers.Conv2D(filters, 3, strides=strides, padding="same", use_bias=False)(x)
@@ -29,12 +29,12 @@ def build_core(height, width, text_length, vocab_size, dropout=0.3):
     x = conv(x, 160)
     x = layers.Flatten()(x)
     x = layers.Dropout(dropout)(x)
-    x = layers.Dense(384, use_bias=False)(x)
+    x = layers.Dense(512, use_bias=False)(x)
     x = layers.BatchNormalization()(x)
     x = layers.ReLU()(x)
     x = layers.Dropout(dropout)(x)
-    x = layers.Dense(text_length * vocab_size)(x)
-    x = layers.Reshape((text_length, vocab_size))(x)
+    x = layers.Dense(text_length * classes)(x)
+    x = layers.Reshape((text_length, classes))(x)
     return Model(inputs, layers.Softmax(name="output")(x))
 
 

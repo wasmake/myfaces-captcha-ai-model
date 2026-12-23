@@ -30,9 +30,15 @@ def load(paths, vocab):
         if image.shape[:2] != (H, W):
             image = cv2.resize(image, (W, H))
         return image.max(-1, keepdims=True)
+    x = np.empty((len(paths), H, W, 1), "uint8")
     with ThreadPoolExecutor() as pool:
-        x = np.stack(list(pool.map(read, paths)))
-    y = np.array([[vocab.index(c) for c in text_of(p)] for p in paths], "int32")
+        for i, image in enumerate(pool.map(read, paths)):
+            x[i] = image
+    # Shorter texts are padded with one extra class: len(vocab) means "no character".
+    y = np.full((len(paths), L), len(vocab), "int32")
+    for i, p in enumerate(paths):
+        text = text_of(p)
+        y[i, :len(text)] = [vocab.index(c) for c in text]
     return x, y
 
 
@@ -81,7 +87,7 @@ train = tf.data.Dataset.from_generator(
     output_signature=(tf.TensorSpec((None, H, W, 1), tf.uint8), tf.TensorSpec((None, L), tf.int32)),
 ).map(jitter).prefetch(4)
 
-core = build_core(H, W, L, len(configs.vocab))
+core = build_core(H, W, L, len(configs.vocab) + 1)
 if os.environ.get("INIT_MODEL"):  # fine-tune from an existing model.h5
     core.load_weights(os.environ["INIT_MODEL"])
 core.summary()

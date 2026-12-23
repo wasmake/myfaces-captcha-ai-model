@@ -1,7 +1,7 @@
 MyFaces Captcha AI Model
 ===
 
-Modelo OCR que lee captchas de 5 caracteres de Apache MyFaces Tomahawk.
+Modelo OCR que lee captchas de 5 y 6 caracteres de Apache MyFaces Tomahawk.
 
 Basado en [BoxFactura/sat-captcha-ai-model](https://github.com/BoxFactura/sat-captcha-ai-model) (licencia MIT), con otro dataset.
 
@@ -9,18 +9,27 @@ Basado en [BoxFactura/sat-captcha-ai-model](https://github.com/BoxFactura/sat-ca
 
 `dataset/` contiene 10 000 imágenes PNG sintéticas de 290x81, creadas con [myfaces-captcha-generator](https://github.com/danielgatis/myfaces-captcha-generator). El nombre de cada archivo es su solución.
 
-Caracteres usados: `23456789ABCDEFGHJKLMNPRTUVWXYdefhmnrt`. Se excluyeron los ambiguos.
+Son solo textos de 5 caracteres sin ambiguos. El modelo se entrenó además con 230 000 imágenes de 5 y 6 caracteres con el alfabeto completo del generador (60 caracteres; nunca emite `0` ni `a`).
 
 `demos/` viene del proyecto original y **no funciona con este modelo**: usa imágenes de 160x60 y salida CTC.
 
 ### Modelo
 
 - **Entrada:** `[1, 81, 290, 3]`, imagen BGR en float32 con valores de 0 a 255, sin normalizar.
-- **Salida:** `[1, 5, 37]`, la probabilidad de cada carácter en cada una de las 5 posiciones. El texto es el carácter más probable de cada posición, según el orden de `vocab` en `model/configs.yaml`.
+- **Salida:** `[1, 6, 61]`, la probabilidad de cada carácter en cada una de las 6 posiciones, según el orden de `vocab` en `model/configs.yaml`. La clase 60, la última, significa "sin carácter": aparece al final de los textos de 5.
 
 ### Precisión
 
-Medida con 20 000 captchas nuevos, no usados para entrenar ni para elegir el modelo: **99.98 %** de captchas completos acertados (4 fallos) con `model/model.onnx`. Solo vale para captchas de este generador y con estos caracteres.
+Medida con 20 000 captchas nuevos, no usados para entrenar ni para elegir el modelo:
+
+| Captchas | Completos acertados |
+|---|---|
+| 5 caracteres | 99.91 % |
+| 6 caracteres | 99.60 % |
+
+Son captchas de `GenerateDataset.java`, que descarta los textos que no caben en la imagen. El generador original no lo comprueba y a veces corta la última letra: con sus textos de 6 caracteres, el modelo acierta el 97.45 %.
+
+**Límite importante:** el generador pide Arial y, si no está instalada, Java usa otra fuente. Estas cifras son con la fuente Inter. Con otra fuente el modelo falla mucho más: en 10 captchas generados en otro equipo acertó 6.
 
 ### Entrena tu modelo
 
@@ -36,30 +45,20 @@ Ahora instala los paquetes requeridos.
 pip install -r requirements.txt
 ```
 
-Genera las imágenes extra. Este modelo se entrenó con `dataset/` más 90 000 imágenes adicionales, que no están en el repo por su tamaño (más de 1 GB). Necesitas Java y el `generator.jar` de [myfaces-captcha-generator](https://github.com/danielgatis/myfaces-captcha-generator/tree/master/dist). Los dos números tras la carpeta son la proporción de textos con letras repetidas y de textos muy anchos o muy estrechos, que son los casos difíciles.
+Genera las imágenes extra. No están en el repo por su tamaño (unos 3.5 GB). Necesitas Java y el `generator.jar` de [myfaces-captcha-generator](https://github.com/danielgatis/myfaces-captcha-generator/tree/master/dist). Los dos números tras la carpeta son la proporción de textos con letras repetidas y de textos muy anchos o muy estrechos, que son los casos difíciles.
 
 ```bash
-java -Djava.awt.headless=true -cp generator.jar GenerateDataset.java 2000 dataset-val 0 0 102 dataset
+java -Djava.awt.headless=true -cp generator.jar GenerateDataset.java 5000 dataset-val 0 0 302 dataset
 ```
 
 ```bash
-java -Djava.awt.headless=true -cp generator.jar GenerateDataset.java 50000 dataset-extra 0.4 0 103 dataset dataset-val
+java -Djava.awt.headless=true -cp generator.jar GenerateDataset.java 230000 dataset-extra 0.2 0.3 303 dataset dataset-val
 ```
 
 Entrena tu modelo. Este proceso es intensivo y podría tomar horas en terminar.
 
 ```bash
 python train.py
-```
-
-Después, el ajuste fino: genera más textos muy anchos o estrechos, cambia en `configs.py` `learning_rate` a `3e-4` y `train_epochs` a `8`, y continúa desde el modelo anterior.
-
-```bash
-java -Djava.awt.headless=true -cp generator.jar GenerateDataset.java 40000 dataset-extra 0.2 0.6 202 dataset dataset-val dataset-extra
-```
-
-```bash
-INIT_MODEL=model/model.h5 python train.py
 ```
 
 Una vez terminado, podrás verificar el resultado de tu modelo.
