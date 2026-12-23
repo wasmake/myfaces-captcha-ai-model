@@ -7,7 +7,7 @@ Basado en [BoxFactura/sat-captcha-ai-model](https://github.com/BoxFactura/sat-ca
 
 ### Dataset
 
-`dataset/` contiene 1000 imágenes PNG sintéticas de 290x81, creadas con [myfaces-captcha-generator](https://github.com/danielgatis/myfaces-captcha-generator). El nombre de cada archivo es su solución.
+`dataset/` contiene 10 000 imágenes PNG sintéticas de 290x81, creadas con [myfaces-captcha-generator](https://github.com/danielgatis/myfaces-captcha-generator). El nombre de cada archivo es su solución.
 
 Caracteres usados: `23456789ABCDEFGHJKLMNPRTUVWXYdefhmnrt`. Se excluyeron los ambiguos.
 
