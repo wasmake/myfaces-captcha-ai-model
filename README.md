@@ -13,6 +13,10 @@ Caracteres usados: `23456789ABCDEFGHJKLMNPRTUVWXYdefhmnrt`. Se excluyeron los am
 
 `demos/` viene del proyecto original y está hecho para captchas de SAT: hay que cambiar el vocabulario por el de `model/configs.yaml`.
 
+### Precisión
+
+Medida con 10 000 captchas nuevos que no están en `dataset/`: **99.26 %** de captchas completos acertados con `model/model.onnx`.
+
 ### Entrena tu modelo
 
 Primero asegúrate de tener Python 3.10 instalado (lo requiere TensorFlow 2.10) localmente, después clona el repo.
