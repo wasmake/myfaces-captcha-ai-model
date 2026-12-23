@@ -58,7 +58,7 @@ Si pides captchas nuevos en la misma sesión, envía siempre el texto del **últ
 Para saber por qué se rechazó una imagen, usa `read()`, que devuelve la lectura sin filtrar y su confianza:
 
 ```python
-text, confidence = model.read(image)  # ("zmedT_", 0.96)
+text, confidence = model.read(image)  # ("zmedT_", 0.99)
 ```
 
 #### En otros lenguajes
@@ -81,15 +81,27 @@ si no:
 
 ### Precisión
 
-**Modelo provisional** (época 4 de 6; el entrenamiento sigue en marcha). Medido con captchas que no usó para entrenar:
+Medido con captchas que no usó para entrenar:
 
 | Captchas | Pide otro | Aciertos cuando responde |
 |---|---|---|
-| 4000 generados, con el texto completo | 2.7 % | 100 % (0 fallos de 3893) |
+| 20 000 generados, con el texto completo | 2.2 % | 99.99 % (1 fallo de 19 555) |
 | 90 reales | 3 de 90 | 87 de 87 |
-| 1000 generados, con una letra cortada | 98.4 % | Los otros 16 cuentan como fallo |
+| 3000 generados, con una letra cortada | 98.8 % | Los otros 35 cuentan como fallo |
 
-72 de los 90 reales sirvieron para reproducir la fuente, así que la prueba más limpia son los otros 18: respondió 16 y acertó los 16. Los textos de los captchas reales se leyeron a mano.
+72 de los 90 reales sirvieron para reproducir la fuente, así que la prueba más limpia son los otros 18: respondió 17 y acertó los 17. Los textos de los captchas reales se leyeron a mano.
+
+Con el generador original, cerca del 4 % de los captchas tienen una letra cortada.
+
+`MIN_CONFIDENCE` permite elegir entre pedir menos captchas y equivocarse menos (en los 20 000 completos):
+
+| `MIN_CONFIDENCE` | Pide otro | Fallos |
+|---|---|---|
+| 0.8 | 1.3 % | 6 de 19 731 |
+| **0.9** | 2.2 % | 1 de 19 555 |
+| 0.95 | 3.5 % | 0 de 19 292 |
+
+Si el texto de 5 letras llega justo hasta el borde, es imposible saber si hay una sexta letra fuera de la imagen. En esos casos también pide otro.
 
 **Límite importante:** el generador pide Arial y, si no está instalada, Java usa otra fuente. El modelo está ajustado a la de los captchas reales, que se parece a Lucida Sans. Con una fuente distinta puede fallar más.
 
