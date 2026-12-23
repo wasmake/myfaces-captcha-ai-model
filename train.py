@@ -1,96 +1,101 @@
-import tensorflow as tf
-try: [tf.config.experimental.set_memory_growth(gpu, True) for gpu in tf.config.experimental.list_physical_devices("GPU")]
-except: pass
-
-from keras.callbacks import EarlyStopping, ModelCheckpoint, ReduceLROnPlateau, TensorBoard
-
-from mltu.tensorflow.dataProvider import DataProvider
-from mltu.tensorflow.losses import CTCloss
-from mltu.tensorflow.callbacks import Model2onnx, TrainLogger
-from mltu.tensorflow.metrics import CWERMetric
-
-from mltu.preprocessors import ImageReader
-from mltu.transformers import ImageResizer, LabelIndexer, LabelPadding
-from mltu.augmentors import RandomBrightness, RandomRotate, RandomErodeDilate
-from mltu.annotations.images import CVImage
-
-from model import train_model
-from configs import ModelConfigs
-
+"""Trains on dataset/ plus, if present, dataset-extra/. Pass other folders as arguments."""
 import os
-from urllib.request import urlopen
-from io import BytesIO
-from zipfile import ZipFile
+import sys
+from concurrent.futures import ThreadPoolExecutor
 
-# Create a list of all the images and labels in the dataset
-dataset, vocab, max_len = [], set(), 0
-captcha_path = os.path.join("dataset")
-for file in os.listdir(captcha_path):
-    file_path = os.path.join(captcha_path, file)
-    label = os.path.splitext(file)[0] # Get the file name without the extension
-    dataset.append([file_path, label])
-    vocab.update(list(label))
-    max_len = max(max_len, len(label))
+import cv2
+import numpy as np
+import tensorflow as tf
+import tf2onnx
 
+from configs import ModelConfigs
+from model import build_core, with_colour_input
+
+VAL_DIR = os.environ.get("VAL_DIR", "dataset-val")
 configs = ModelConfigs()
+H, W, L = configs.height, configs.width, configs.max_text_length
 
-# Save vocab and maximum text length to configs
-configs.vocab = "".join(vocab)
-configs.max_text_length = max_len
+
+def list_images(folder):
+    return [os.path.join(folder, f) for f in sorted(os.listdir(folder)) if f.endswith(".png")]
+
+
+def text_of(path):
+    return os.path.splitext(os.path.basename(path))[0]
+
+
+def load(paths, vocab):
+    def read(path):
+        image = cv2.imread(path)
+        if image.shape[:2] != (H, W):
+            image = cv2.resize(image, (W, H))
+        return image.max(-1, keepdims=True)
+    with ThreadPoolExecutor() as pool:
+        x = np.stack(list(pool.map(read, paths)))
+    y = np.array([[vocab.index(c) for c in text_of(p)] for p in paths], "int32")
+    return x, y
+
+
+def exact(y_true, y_pred):
+    hits = tf.equal(tf.cast(y_true, tf.int64), tf.argmax(y_pred, -1))
+    return tf.reduce_mean(tf.cast(tf.reduce_all(hits, -1), tf.float32))
+
+
+def jitter(x, y):
+    """Shifts the image a few pixels so the model does not rely on exact positions."""
+    x = tf.pad(x, [[0, 0], [3, 3], [4, 4], [0, 0]], mode="SYMMETRIC")
+    top, left = tf.random.uniform([], 0, 7, tf.int32), tf.random.uniform([], 0, 9, tf.int32)
+    return x[:, top:top + H, left:left + W], y
+
+
+folders = sys.argv[1:] or [d for d in ("dataset", "dataset-extra") if os.path.isdir(d)]
+train_paths = [p for d in folders for p in list_images(d)]
+if os.path.isdir(VAL_DIR):
+    val_paths = list_images(VAL_DIR)
+else:
+    np.random.default_rng(0).shuffle(train_paths)
+    cut = len(train_paths) // 20
+    val_paths, train_paths = train_paths[:cut], train_paths[cut:]
+
+configs.vocab = "".join(sorted({c for p in train_paths + val_paths for c in text_of(p)}))
+os.makedirs(configs.model_path, exist_ok=True)
 configs.save()
 
-# Create a data provider for the dataset
-data_provider = DataProvider(
-    dataset=dataset,
-    skip_validation=True,
-    batch_size=configs.batch_size,
-    data_preprocessors=[ImageReader(CVImage)],
-    transformers=[
-        ImageResizer(configs.width, configs.height),
-        LabelIndexer(configs.vocab),
-        LabelPadding(max_word_length=configs.max_text_length, padding_value=len(configs.vocab))
-        ],
+x, y = load(train_paths, configs.vocab)
+xv, yv = load(val_paths, configs.vocab)
+print(f"train {x.shape} val {xv.shape} vocab {configs.vocab}", flush=True)
+
+steps = len(x) // configs.batch_size
+
+
+def batches():
+    for _ in range(configs.train_epochs):
+        order = np.random.permutation(len(x))
+        for i in range(steps):
+            idx = order[i * configs.batch_size:(i + 1) * configs.batch_size]
+            yield x[idx], y[idx]
+
+
+train = tf.data.Dataset.from_generator(
+    batches,
+    output_signature=(tf.TensorSpec((None, H, W, 1), tf.uint8), tf.TensorSpec((None, L), tf.int32)),
+).map(jitter).prefetch(4)
+
+core = build_core(H, W, L, len(configs.vocab))
+core.summary()
+core.compile(
+    optimizer=tf.keras.optimizers.Adam(
+        tf.keras.optimizers.schedules.CosineDecay(configs.learning_rate, steps * configs.train_epochs, alpha=0.01)),
+    loss="sparse_categorical_crossentropy",
+    metrics=[exact],
 )
-# Split the dataset into training and validation sets
-train_data_provider, val_data_provider = data_provider.split(split = 0.9)
-
-# Augment training data with random brightness, rotation and erode/dilate
-train_data_provider.augmentors = [RandomBrightness(), RandomRotate(), RandomErodeDilate()]
-
-# Creating TensorFlow model architecture
-model = train_model(
-    input_dim = (configs.height, configs.width, 3),
-    output_dim = len(configs.vocab),
-)
-
-# Compile the model and print summary
-model.compile(
-    optimizer=tf.keras.optimizers.Adam(learning_rate=configs.learning_rate), 
-    loss=CTCloss(), 
-    metrics=[CWERMetric(padding_token=len(configs.vocab))],
-    run_eagerly=False
-)
-model.summary(line_length=110)
-# Define path to save the model
-os.makedirs(configs.model_path, exist_ok=True)
-
-# Define callbacks
-earlystopper = EarlyStopping(monitor="val_CER", patience=50, verbose=1, mode="min")
-checkpoint = ModelCheckpoint(f"{configs.model_path}/model.h5", monitor="val_CER", verbose=1, save_best_only=True, mode="min")
-trainLogger = TrainLogger(configs.model_path)
-tb_callback = TensorBoard(f"{configs.model_path}/logs", update_freq=1)
-reduceLROnPlat = ReduceLROnPlateau(monitor="val_CER", factor=0.9, min_delta=1e-10, patience=20, verbose=1, mode="min")
-model2onnx = Model2onnx(f"{configs.model_path}/model.h5")
-
-# Train the model
-model.fit(
-    train_data_provider,
-    validation_data=val_data_provider,
-    epochs=configs.train_epochs,
-    callbacks=[earlystopper, checkpoint, trainLogger, reduceLROnPlat, tb_callback, model2onnx],
-    workers=configs.train_workers
+best = os.path.join(configs.model_path, "model.h5")
+core.fit(
+    train, steps_per_epoch=steps, epochs=configs.train_epochs,
+    validation_data=(xv, yv), validation_batch_size=128, verbose=2,
+    callbacks=[tf.keras.callbacks.ModelCheckpoint(best, monitor="val_loss", save_best_only=True, verbose=1)],
 )
 
-# Save training and validation datasets as csv files
-train_data_provider.to_csv(os.path.join(configs.model_path, "train.csv"))
-val_data_provider.to_csv(os.path.join(configs.model_path, "val.csv"))
+core.load_weights(best)
+tf2onnx.convert.from_keras(with_colour_input(core, H, W), output_path=os.path.join(configs.model_path, "model.onnx"))
+print("saved", os.path.join(configs.model_path, "model.onnx"))

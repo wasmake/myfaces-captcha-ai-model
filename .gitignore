@@ -5,3 +5,5 @@ model/logs/
 model/logs.log
 model/train.csv
 model/val.csv
+dataset-extra/
+dataset-val/
