@@ -9,11 +9,12 @@ import tensorflow as tf
 import tf2onnx
 
 from configs import ModelConfigs
-from model import build_core, with_colour_input
+from model import build_core, straight_index, with_colour_input
 
 VAL_DIR = os.environ.get("VAL_DIR", "dataset-val")
 configs = ModelConfigs()
 H, W, L = configs.height, configs.width, configs.max_text_length
+STRAIGHT = straight_index(H, W)
 
 
 def list_images(folder):
@@ -29,7 +30,7 @@ def load(paths, vocab):
         image = cv2.imread(path)
         if image.shape[:2] != (H, W):
             image = cv2.resize(image, (W, H))
-        return image.max(-1, keepdims=True)
+        return np.append(image.max(-1).reshape(-1), np.uint8(255))[STRAIGHT][..., None]
     x = np.empty((len(paths), H, W, 1), "uint8")
     with ThreadPoolExecutor() as pool:
         for i, image in enumerate(pool.map(read, paths)):
@@ -48,7 +49,10 @@ def exact(y_true, y_pred):
 
 
 def jitter(x, y):
-    """Shifts the image a few pixels so the model does not rely on exact positions."""
+    """Shifts the image a few pixels and adds specks to the strokes, as some Java versions draw them."""
+    x = tf.cast(x, tf.float32)
+    specks = tf.random.uniform(tf.shape(x), 0, 60) * tf.cast(tf.random.uniform(tf.shape(x)) < 0.12, tf.float32)
+    x = tf.where(x < 50, x + specks, x)
     x = tf.pad(x, [[0, 0], [3, 3], [4, 4], [0, 0]], mode="SYMMETRIC")
     top, left = tf.random.uniform([], 0, 7, tf.int32), tf.random.uniform([], 0, 9, tf.int32)
     return x[:, top:top + H, left:left + W], y
